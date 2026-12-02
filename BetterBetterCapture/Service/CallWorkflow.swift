@@ -4,32 +4,9 @@ import Observation
 @Observable @MainActor final class CallWorkflow {
     let store: CaptureSessionStore
     var name = ""
-    var profile = "" {
-        didSet {
-            guard oldValue != profile else { return }
-            applyProfileDefaults()
-        }
-    }
-    var transcribe = true {
-        didSet { if !transcribe { transcriptOnly = false } }
-    }
-    var keepVideo = false {
-        didSet { if keepVideo { transcriptOnly = false } }
-    }
-    var googleDrive = false
-    var drivePath: String? { profiles.first { $0.id == profile }?.drivePath }
-    var transcriptOnly = false {
-        didSet {
-            if transcriptOnly { transcribe = true; keepVideo = false }
-        }
-    }
-    var driveSupported: Bool { profiles.first { $0.id == profile }?.driveSupported == true }
-
-    private func applyProfileDefaults() {
-        let selected = profiles.first { $0.id == profile }
-        keepVideo = selected?.keepVideo ?? false
-        googleDrive = selected?.googleDrive ?? false
-    }
+    var profile = ""
+    var transcribe = true
+    var deleteOriginal = false
 
     private(set) var profiles: [VoxrayProfile] = []
     private(set) var version: String?
@@ -45,9 +22,7 @@ import Observation
     func refresh() async {
         version = try? await client.version()
         do {
-            let firstDiscovery = profiles.isEmpty
             profiles = try await client.profiles()
-            if firstDiscovery { applyProfileDefaults() }
             integrationError = nil
         } catch { integrationError = error.localizedDescription }
         // A helper or app restart does not lose accepted jobs. The OS lock prevents duplicates.
@@ -61,36 +36,29 @@ import Observation
     /// Freeze routing when Stop is accepted, before capture shutdown or queued processing.
     func finishCapture(_ original: CaptureSession) -> CaptureSession {
         var session = original
-        session.name = name
-        session.profile = profile
-        session.transcribe = transcribe
-        session.keepVideo = keepVideo
-        session.googleDrive = driveSupported ? googleDrive : nil
-        session.driveFolder = nil
-        session.transcriptOnly = driveSupported ? transcriptOnly : nil
+        applyChoices(to: &session)
         session.state = "processing"
         try? store.save(session)
         name = ""
         profile = ""
         transcribe = true
-        keepVideo = false
-        transcriptOnly = false
-        googleDrive = false
+        deleteOriginal = false
         return session
     }
 
+    private func applyChoices(to session: inout CaptureSession) {
+        session.name = name
+        session.profile = profile
+        session.transcribe = transcribe
+        session.deleteOriginal = !profile.isEmpty && deleteOriginal
+    }
+
     func process(_ original: CaptureSession, assignCurrentProfile: Bool = true) async {
-        guard original.savedFile != nil, !activeJobs.contains(original.id) else { return }
+        guard let source = original.savedFile, !activeJobs.contains(original.id) else { return }
         var session = original
         if session.profile.isEmpty {
             guard assignCurrentProfile, !profile.isEmpty else { return }
-            session.profile = profile
-            session.name = name
-            session.transcribe = transcribe
-            session.keepVideo = keepVideo
-            session.googleDrive = driveSupported ? googleDrive : nil
-            session.driveFolder = nil
-            session.transcriptOnly = driveSupported ? transcriptOnly : nil
+            applyChoices(to: &session)
         }
         activeJobs.insert(session.id)
         defer { activeJobs.remove(session.id) }
@@ -98,14 +66,7 @@ import Observation
             session.state = "transcribing"
             session.error = nil
             try store.save(session)
-            let submitted: VoxrayJob
-            if let existing = try? await client.status(session.id) {
-                submitted = existing
-            } else {
-                submitted = try await client.submit(session)
-            }
-            let complete = ["ready", "stored"].contains(submitted.stage)
-            let result = complete ? submitted : try await client.run(session.id)
+            let result = try await fileRecording(session, source: source)
             switch result.stage {
             case "ready": session.state = "ready"
             case "stored": session.state = "filed"
@@ -113,18 +74,33 @@ import Observation
             }
             session.error = result.error
             integrationError = result.error
-            if session.transcriptOnly == true, result.stage == "ready", result.mediaRemoved == true {
-                try store.removeMediaAfterTranscript(session, job: result)
+            if session.deleteOriginal == true, result.isComplete {
+                try store.removeOriginalAfterFiling(session, job: result)
                 session.savedFile = nil
             }
             if result.stage == "ready" { session.transcript = URL(fileURLWithPath: result.transcript) }
             try store.save(session)
         } catch {
             session.state = "saved"
+            session.savedFile = source
             session.error = error.localizedDescription
             try? store.save(session)
             integrationError = error.localizedDescription
         }
+    }
+
+    private func fileRecording(_ session: CaptureSession, source: URL) async throws -> VoxrayJob {
+        let job: VoxrayJob
+        if let existing = try? await client.status(session.id) {
+            job = existing
+        } else {
+            job = try await client.submit(session)
+        }
+        let deleteOriginal = session.deleteOriginal == true
+        if job.isComplete && !deleteOriginal { return job }
+        // Accepted jobs keep their original Voxray settings, even after an upgrade.
+        try job.validateLocalImport(id: session.id, source: source, profile: session.profile, transcribe: session.transcribe ?? true)
+        return try await client.run(session.id, verifyCopy: deleteOriginal)
     }
 
     func recover(_ original: CaptureSession) async {

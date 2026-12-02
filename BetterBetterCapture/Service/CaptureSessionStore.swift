@@ -131,12 +131,11 @@ import Observation
         return recovered
     }
 
-    /// The per-capture opt-in is honored only after Voxray verifies its transcript and upload.
-    func removeMediaAfterTranscript(_ session: CaptureSession, job: VoxrayJob) throws {
-        guard session.transcriptOnly == true, job.stage == "ready", job.mediaRemoved == true,
-              UUID(uuidString: job.id) == session.id else { throw CocoaError(.fileWriteNoPermission) }
-        // Voxray revalidates its saved transcript proof before every bridge response.
-        // The sandboxed recorder must not read arbitrary Voxray library paths.
+    /// Called after the bridge verifies the retained profile copy for this capture.
+    func removeOriginalAfterFiling(_ session: CaptureSession, job: VoxrayJob) throws {
+        guard session.deleteOriginal == true, !session.profile.isEmpty, let saved = session.savedFile,
+              job.error == nil, job.stage == (session.transcribe == false ? "stored" : "ready") else { throw CocoaError(.fileWriteNoPermission) }
+        try job.validateLocalImport(id: session.id, source: saved, profile: session.profile, transcribe: session.transcribe ?? true)
         let directory = access(session)
         let scoped = directory.startAccessingSecurityScopedResource()
         defer { if scoped { directory.stopAccessingSecurityScopedResource() } }
@@ -149,7 +148,19 @@ import Observation
         let access = try outputAccess(session, expected: output)
         let outputScoped = access.startAccessingSecurityScopedResource()
         defer { if outputScoped { access.stopAccessingSecurityScopedResource() } }
-        try validateSavedMedia(session.savedFile, output: output, directory: directory)
+        try validateSavedMedia(saved, sessionID: session.id, output: output, directory: directory)
+        let filed = URL(fileURLWithPath: job.recording).resolvingSymlinksInPath().standardizedFileURL
+        guard !filed.path.hasPrefix(directory.standardizedFileURL.path + "/"), saved.standardizedFileURL != filed else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        let files = try originalMedia(in: directory, saved: saved)
+        guard let verified = job.originalVerified, verified || files.isEmpty else { throw CocoaError(.fileWriteNoPermission) }
+        for file in files { try FileManager.default.removeItem(at: file) }
+        try RecordingFileSync.synchronizeDirectory(directory)
+        try RecordingFileSync.synchronizeDirectory(output)
+    }
+
+    private func originalMedia(in directory: URL, saved: URL) throws -> [URL] {
         let extensions: Set<String> = ["mov", "mp4", "m4a", "wav", "caf", "aiff", "flac"]
         guard let enumerator = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey]) else {
             throw CocoaError(.fileReadUnknown)
@@ -161,14 +172,15 @@ import Observation
                   file.standardizedFileURL == file.resolvingSymlinksInPath().standardizedFileURL else {
                 throw CocoaError(.fileWriteNoPermission)
             }
-            files.append(file)
+            if file.standardizedFileURL != saved.standardizedFileURL { files.append(file) }
         }
-        if let saved = session.savedFile, !files.contains(saved), FileManager.default.fileExists(atPath: saved.path) {
+        if FileManager.default.fileExists(atPath: saved.path) {
             files.append(saved)
+        } else if !files.isEmpty {
+            // A retry can finish after the final unlink. Remaining sources still need a comparable original.
+            throw CocoaError(.fileNoSuchFile)
         }
-        for file in files { try FileManager.default.removeItem(at: file) }
-        try RecordingFileSync.synchronizeDirectory(directory)
-        try RecordingFileSync.synchronizeDirectory(output)
+        return files
     }
 
     private func outputAccess(_ session: CaptureSession, expected: URL) throws -> URL {
@@ -182,11 +194,14 @@ import Observation
         return directory
     }
 
-    private func validateSavedMedia(_ saved: URL?, output: URL, directory: URL) throws {
-        guard let saved, FileManager.default.fileExists(atPath: saved.path) else { return }
+    private func validateSavedMedia(_ saved: URL, sessionID: UUID, output: URL, directory: URL) throws {
         let parent = saved.deletingLastPathComponent().standardizedFileURL
-        guard parent == output.standardizedFileURL || parent == directory.standardizedFileURL,
+        let ownedOutput = parent == output.standardizedFileURL && saved.deletingPathExtension().lastPathComponent.hasSuffix("-" + sessionID.uuidString)
+        guard ownedOutput || parent == directory.standardizedFileURL,
               saved.standardizedFileURL == saved.resolvingSymlinksInPath().standardizedFileURL else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        if FileManager.default.fileExists(atPath: saved.path), try saved.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile != true {
             throw CocoaError(.fileWriteNoPermission)
         }
     }

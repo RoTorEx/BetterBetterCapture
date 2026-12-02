@@ -12,22 +12,16 @@ import Foundation
     }
 
     func submit(_ session: CaptureSession) async throws -> VoxrayJob {
-        guard let recording = session.savedFile else { throw AssetWriterError.noOutputURL }
-        let formatter = ISO8601DateFormatter()
-        formatter.timeZone = TimeZone(identifier: "Europe/Warsaw")
-        let input = VoxrayRequest(
-            recordingId: session.id.uuidString, recording: recording.path,
-            recordedAt: formatter.string(from: session.startedAt), profile: session.profile,
-            name: session.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Call" : session.name,
-            transcribe: session.transcribe ?? true, keepVideo: session.keepVideo ?? false,
-            googleDrive: session.googleDrive,
-            transcriptOnly: session.transcriptOnly)
+        guard let destination = try await profiles().first(where: { $0.id == session.profile }) else {
+            throw NSError(domain: "Voxray", code: 3, userInfo: [NSLocalizedDescriptionKey: "The selected Voxray profile is unavailable."])
+        }
+        let input = try VoxrayRequest(session: session, destination: destination)
         let payload = String(data: try JSONEncoder().encode(input), encoding: .utf8) ?? ""
         return try await request("submit", payload: payload)
     }
 
-    func run(_ id: UUID) async throws -> VoxrayJob {
-        try await request("run", payload: id.uuidString)
+    func run(_ id: UUID, verifyCopy: Bool) async throws -> VoxrayJob {
+        try await request(verifyCopy ? "runAndVerifyCopy" : "run", payload: id.uuidString)
     }
 
     func status(_ id: UUID) async throws -> VoxrayJob {
@@ -46,7 +40,8 @@ import Foundation
             guard let proxy = connection.remoteObjectProxyWithErrorHandler({ pending.finish(.failure($0)) })
                 as? VoxrayBridgeProtocol else { pending.finish(.failure(Self.unavailable())); return }
             proxy.perform(operation, payload: payload) { pending.finish(.success($0)) }
-            DispatchQueue.global().asyncAfter(deadline: .now() + (operation == "run" ? 7_240 : 35)) {
+            let timeout = ["run", "runAndVerifyCopy"].contains(operation) ? 7_240.0 : 35.0
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
                 pending.finish(.failure(Self.unavailable()))
             }
         }

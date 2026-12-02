@@ -77,8 +77,7 @@ struct MenuBarView: View {
             }
             .padding(12)
             MenuBarDivider()
-            VoxrayIntegrationView(calls: viewModel.calls, isAudioOnly: viewModel.settings.recordAudioOnly,
-                               isStopping: viewModel.isStopping)
+            VoxrayIntegrationView(calls: viewModel.calls, isStopping: viewModel.isStopping)
         }
         .onAppear { MenuBarWindowController.focus() }
     }

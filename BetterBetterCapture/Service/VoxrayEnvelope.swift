@@ -11,3 +11,5 @@ nonisolated struct VoxrayEnvelope<T: Decodable>: Decodable {
         case contractVersion = "contract_version"
     }
 }
+
+extension VoxrayEnvelope: Encodable where T: Encodable {}

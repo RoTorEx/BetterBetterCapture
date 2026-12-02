@@ -36,7 +36,7 @@ final class VoxrayBridge: NSObject, VoxrayBridgeProtocol {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         try process.run()
-        let timeout = operation == "run" ? 7_220.0 : 30.0
+        let timeout = ["run", "runAndVerifyCopy"].contains(operation) ? 7_220.0 : 30.0
         let watchdog = DispatchWorkItem {
             if process.isRunning { process.terminate() }
             DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
@@ -47,6 +47,10 @@ final class VoxrayBridge: NSObject, VoxrayBridgeProtocol {
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         watchdog.cancel()
+        return try response(for: operation, payload: payload, data: data)
+    }
+
+    private func response(for operation: String, payload: String, data: Data) throws -> String {
         guard data.count <= 1_048_576,
               let response = String(data: data, encoding: .utf8),
               (try? JSONSerialization.jsonObject(with: data)) != nil else {
@@ -63,8 +67,20 @@ final class VoxrayBridge: NSObject, VoxrayBridgeProtocol {
             let envelope: [String: Any] = ["status": "ok", "contract_version": 1, "data": version]
             return String(data: try JSONSerialization.data(withJSONObject: envelope), encoding: .utf8) ?? "{}"
         }
+        if operation == "runAndVerifyCopy", let id = UUID(uuidString: payload) {
+            let envelope = try JSONDecoder().decode(VoxrayEnvelope<VoxrayJob>.self, from: data)
+            if envelope.status == "ok", envelope.contractVersion == 1, var job = envelope.data, job.isComplete {
+                try job.verifyFiledCopy(id: id)
+                let verified = VoxrayEnvelope(status: "ok", contractVersion: 1, data: job, message: nil)
+                guard let response = String(data: try JSONEncoder().encode(verified), encoding: .utf8) else {
+                    throw CocoaError(.fileReadInapplicableStringEncoding)
+                }
+                return response
+            }
+        }
         return response
     }
+
     private func prepare(_ operation: String, payload: String) throws -> ([String], URL?) {
         var arguments: [String]
         var requestFile: URL?
@@ -82,12 +98,12 @@ final class VoxrayBridge: NSObject, VoxrayBridgeProtocol {
                 throw error
             }
             arguments = ["jobs", "submit", "--request", file.path]
-        case "status", "run":
+        case "status", "run", "runAndVerifyCopy":
             guard UUID(uuidString: payload) != nil else {
                 throw NSError(domain: "VoxrayBridge", code: 1,
                               userInfo: [NSLocalizedDescriptionKey: "Invalid recording identity"])
             }
-            arguments = ["jobs", operation, "--id", payload]
+            arguments = ["jobs", operation == "status" ? "status" : "run", "--id", payload]
         default:
             throw NSError(domain: "VoxrayBridge", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "Unsupported operation"])

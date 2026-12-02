@@ -37,7 +37,7 @@ menu-bar experience.
 
 ## Invariants
 
-- Recordings remain local by default; only an explicit Google Drive choice may archive a call. The app has no tracking or analytics.
+- Recordings stay local. Selecting a Voxray profile files the recording and any requested transcript together in its call folder. The app has no tracking or analytics.
 - External URL actions expose only documented capture/folder operations.
 - Capture, permission, and encoding failures must not silently claim success.
 - New third-party frameworks require explicit user approval.
