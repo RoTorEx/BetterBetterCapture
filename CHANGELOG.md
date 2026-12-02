@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2026.5.5] - 2026-12-02
+
 - Remove Google Drive archiving from the recorder. Selecting a Voxray profile
   files the recording, including captured video, and any requested transcript in
   the same local call folder. A separate **Delete original recording** option
