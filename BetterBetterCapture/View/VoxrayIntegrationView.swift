@@ -2,7 +2,6 @@ import SwiftUI
 
 struct VoxrayIntegrationView: View {
     @Bindable var calls: CallWorkflow
-    let isAudioOnly: Bool
     let isStopping: Bool
     private var processingDisabled: Bool { isStopping || calls.profile.isEmpty }
     private var callNameUnavailableReason: String? {
@@ -36,24 +35,16 @@ struct VoxrayIntegrationView: View {
                     HStack(spacing: 16) { processingOptions }
                     VStack(alignment: .leading, spacing: 8) { processingOptions }
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) { storageOptions }
-                    VStack(alignment: .leading, spacing: 8) { storageOptions }
-                }
-                if calls.googleDrive, let path = calls.drivePath {
-                    Text("Google Drive mirrors: \(path)")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if calls.transcriptOnly {
-                    Text("Keeps text only here and in Google Drive after verification. Removes audio, video and recovery files. Review recognition accuracy.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
                 if calls.profile.isEmpty {
                     Text("Saved locally. No Voxray processing.")
                         .font(.caption).foregroundStyle(.secondary)
-                } else if !isAudioOnly {
-                    Text("Video captures always file audio; enable to also keep video in the call folder.")
+                } else if let destination = calls.profiles.first(where: { $0.id == calls.profile }) {
+                    Text("The recording and any transcript go in a call folder under \(destination.callsDir).")
                         .font(.caption).foregroundStyle(.secondary)
+                    if calls.deleteOriginal {
+                        Text("After verifying the profile copy, the recorder deletes its original and recovery media.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 if calls.integrationError != nil {
                     Text(calls.integrationError ?? "Voxray unavailable. Recording still works.")
@@ -69,25 +60,12 @@ struct VoxrayIntegrationView: View {
         .task { await calls.refresh() }
     }
 
-    @ViewBuilder private var storageOptions: some View {
-        Toggle("Google Drive", isOn: $calls.googleDrive)
-            .toggleStyle(.checkbox).disabled(processingDisabled || !calls.driveSupported)
-            .help("Mirrors the configured call folder in Google Drive after processing. With Transcript off, uploads the recording only.")
-            .fixedSize(horizontal: true, vertical: false)
-        Toggle("Transcript only", isOn: $calls.transcriptOnly)
-            .toggleStyle(.checkbox).disabled(processingDisabled || !calls.driveSupported)
-            .help("Keep text and delete recording media after successful processing and any requested upload. Off for each new recording.")
-            .fixedSize(horizontal: true, vertical: false)
-    }
-
     @ViewBuilder private var processingOptions: some View {
         Toggle("Transcript", isOn: $calls.transcribe)
             .toggleStyle(.checkbox).disabled(processingDisabled)
             .fixedSize(horizontal: true, vertical: false)
-        if !isAudioOnly {
-            Toggle("Keep video", isOn: $calls.keepVideo)
-                .toggleStyle(.checkbox).disabled(processingDisabled)
-                .fixedSize(horizontal: true, vertical: false)
-        }
+        Toggle("Delete original recording", isOn: $calls.deleteOriginal)
+            .toggleStyle(.checkbox).disabled(processingDisabled)
+            .fixedSize(horizontal: true, vertical: false)
     }
 }

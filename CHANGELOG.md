@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Remove Google Drive archiving from the recorder. Selecting a Voxray profile
+  files the recording, including captured video, and any requested transcript in
+  the same local call folder. A separate **Delete original recording** option
+  removes the recorder's copies only after the profile copy is verified.
+
 ## [2026.5.4] - 2026-11-03
 
 - Clarify that Transcript only retains text on this Mac and in Google Drive;

@@ -3,7 +3,7 @@ import Testing
 @testable import BetterBetterCapture
 
 @MainActor struct CallWorkflowTests {
-    @Test(arguments: ["mov", "m4a"]) func editedNameAndVideoChoiceFreezeAtStop(mediaExtension: String) async throws {
+    @Test(arguments: ["mov", "m4a"]) func editedNameFreezesAtStop(mediaExtension: String) async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = CaptureSessionStore(registry: directory.appending(path: "registry"))
@@ -13,14 +13,11 @@ import Testing
         let capture = try store.begin(directory: directory, name: "", profile: "aveni")
         workflow.name = "Engineering Daily"
         workflow.profile = "aveni"
-        workflow.keepVideo = true
         var stopped = workflow.finishCapture(capture)
         workflow.name = "Next recording"
-        workflow.keepVideo = false
         stopped.savedFile = stopped.directory.appending(path: "record." + mediaExtension)
         await workflow.process(stopped, assignCurrentProfile: false)
         #expect(client.submitted.last?.name == "Engineering Daily")
-        #expect(client.submitted.last?.keepVideo == true)
     }
 
     @Test func stopResetsIntegrationChoicesForNextRecording() throws {
@@ -32,18 +29,18 @@ import Testing
         workflow.name = "Engineering Daily"
         workflow.profile = "aveni"
         workflow.transcribe = false
-        workflow.keepVideo = true
+        workflow.deleteOriginal = true
 
         let stopped = workflow.finishCapture(capture)
 
         #expect(stopped.name == "Engineering Daily")
         #expect(stopped.profile == "aveni")
         #expect(stopped.transcribe == false)
-        #expect(stopped.keepVideo == true)
+        #expect(stopped.deleteOriginal == true)
         #expect(workflow.name.isEmpty)
         #expect(workflow.profile.isEmpty)
         #expect(workflow.transcribe)
-        #expect(!workflow.keepVideo)
+        #expect(!workflow.deleteOriginal)
         #expect(store.sessions.first?.profile == "aveni")
     }
 
@@ -56,7 +53,8 @@ import Testing
         session.savedFile = session.directory.appending(path: "record.mov")
         try store.save(session)
         let client = FailingVoxray()
-        client.completed = true
+        client.completed = VoxrayJob(id: session.id.uuidString, stage: "ready", recording: "/tmp/record.m4a",
+                                     transcript: "/tmp/transcript.txt", error: nil, request: .init(recording: try #require(session.savedFile).path, profile: "aveni"))
         await CallWorkflow(store: store, client: client).refresh()
         #expect(store.sessions.first?.state == "ready")
         #expect(store.sessions.first?.transcript?.lastPathComponent == "transcript.txt")
@@ -228,7 +226,7 @@ import Testing
 @MainActor private final class FailingVoxray: VoxrayServing {
     var fail = true
     var versionUnavailable = false
-    var completed = false
+    var completed: VoxrayJob?
     var submitted: [CaptureSession] = []
 
     func profiles() async throws -> [VoxrayProfile] { [VoxrayProfile(id: "aveni", callsDir: "/tmp/aveni")] }
@@ -240,12 +238,12 @@ import Testing
         if fail { throw NSError(domain: "integration", code: 1) }
         submitted.append(session)
         return VoxrayJob(id: session.id.uuidString, stage: session.transcribe == false ? "stored" : "ready", recording: "record.wav",
-                         transcript: "transcript.txt", error: nil)
+                         transcript: "transcript.txt", error: nil,
+                         request: .init(recording: try #require(session.savedFile).path, profile: session.profile, transcribe: session.transcribe))
     }
-    func run(_ id: UUID) async throws -> VoxrayJob { throw NSError(domain: "unused", code: 1) }
+    func run(_ id: UUID, verifyCopy: Bool) async throws -> VoxrayJob { throw NSError(domain: "unused", code: 1) }
     func status(_ id: UUID) async throws -> VoxrayJob {
-        guard completed else { throw NSError(domain: "unused", code: 1) }
-        return VoxrayJob(id: id.uuidString, stage: "ready", recording: "/tmp/record.m4a",
-                         transcript: "/tmp/transcript.txt", error: nil)
+        guard let completed else { throw NSError(domain: "unused", code: 1) }
+        return completed
     }
 }

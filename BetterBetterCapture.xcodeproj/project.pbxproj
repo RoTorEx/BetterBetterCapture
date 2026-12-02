@@ -44,6 +44,14 @@ A10000000000000000000009 = {isa = XCBuildConfiguration; buildSettings = {CODE_SI
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A10000000000000000000014 /* Shared Voxray responses in VoxrayBridge */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Service/VoxrayEnvelope.swift,
+				Service/VoxrayJob.swift,
+			);
+			target = A10000000000000000000003 /* VoxrayBridge */;
+		};
 		6C0990B12F2BE0C100D48101 /* Exceptions for "BetterBetterCapture" folder in "BetterBetterCapture" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -57,6 +65,7 @@ A10000000000000000000009 = {isa = XCBuildConfiguration; buildSettings = {CODE_SI
 		6C0990B12F2BE0C100D48100 /* BetterBetterCapture */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
+				A10000000000000000000014 /* Shared Voxray responses in VoxrayBridge */,
 				6C0990B12F2BE0C100D48101 /* Exceptions for "BetterBetterCapture" folder in "BetterBetterCapture" target */,
 			);
 			path = BetterBetterCapture;

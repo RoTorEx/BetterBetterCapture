@@ -5,7 +5,8 @@ writer, source containers, lossless system/microphone CAF fragments, serial
 final-audio processing, and session history. The nonsandboxed, Apple
 Development-signed embedded XPC service owns only a fixed adapter to
 `~/.toolbelt/voxray/bin/voxray`. It launches programs directly with arguments,
-never through a shell. Its allowlist is version, profiles, submit, status and run.
+never through a shell. Its fixed CLI commands are version, profiles, submit, status and run. The
+bridge can also verify the profile copy returned by a completed run.
 The version adapter reads the CLI's existing JSON version command and normalizes
 it into the bridge envelope. The UI labels the Voxray block with that installed
 version; failure to discover it does not prevent profile loading or capture.
@@ -21,16 +22,13 @@ recording modes. Stop freezes their current values before asynchronous shutdown
 and finalization; subsequent menu changes apply to later captures. Clearing the
 profile before Stop keeps that capture local, even if a profile is selected
 while it finalizes. It can be filed later through the standalone Voxray CLI.
-After Stop accepts a capture, the Integrations controls reset to an empty name,
-Unassigned destination, Transcript on and Keep video off for the next recording.
-Unassigned saves to BetterBetterCapture's configured output folder without
-submitting anything to Voxray; selecting a profile with Transcript off still
-imports audio into that profile.
-The Keep video checkbox defaults off and is also frozen at Stop. It adds a
-video copy to the Voxray call folder while retaining canonical audio for
-transcription. It never deletes BBC originals. The Transcript checkbox is also editable before/during capture and frozen at
-Stop. It defaults to enabled to preserve existing behavior and is saved with
-the session; later menu changes cannot alter queued work or accepted retries.
+After Stop, the controls reset to an empty name, Unassigned destination,
+Transcript on and Delete original recording off. Unassigned keeps the finished
+file in BetterBetterCapture's output folder. A selected profile always receives
+the recording, including a retained video copy for screen captures. Transcript
+controls whether Voxray also creates `transcript.txt` in the same call folder.
+The deletion choice applies only to recorder-owned files and is independent of
+transcription. Both choices are saved with the session for retries after restart.
 Profile discovery follows TOML declaration order, with default first; the UI
 keeps that sequence and places Unassigned before it. Discovery failure never disables recording. Each
 capture keeps its technical files in `_CaptureData/<UUID>` under the selected
@@ -53,9 +51,9 @@ An app crash stops capture and leaves the captured portion. It cannot continue
 capturing after its own process dies, and no software can guarantee recovery
 from failed storage hardware or preserve an uncommitted tail during power loss.
 
-Raw containers and PCM fragments are retained after successful final processing
-and Voxray completion. Delete them explicitly in Finder when no longer needed;
-there is no automatic retention cleanup. Final audio is another copy. A failed
+By default, the recorder retains its raw container, PCM fragments and finished
+file after Voxray completes. Delete original recording opts into cleanup for
+that capture. A failed
 container-preservation rename does not invoke AVAssetWriter cancellation that
 would delete the original.
 
@@ -78,18 +76,19 @@ Feedback remains an explicit separate Voxray command.
 
 For an assigned profile, the Transcript checkbox chooses import-only or import
 plus transcription. Import-only completes with the `stored` job stage and a
-persisted `filed` state. It never invokes MacWhisper.
-Screen/video capture keeps the recorder's original video and its finalized copy;
-Voxray extracts audio for its call folder, optionally keeps video there, then
-transcribes only when requested. Refresh reconciles completed saved jobs with
-Voxray without resubmitting or rerunning them. The standalone
+persisted `filed` state. Voxray extracts canonical audio from screen recordings
+and saves the video alongside it. Transcription runs only when requested.
+Refresh reconciles completed jobs by their capture ID. A pending original
+deletion also rechecks the filed media. The standalone
 Voxray CLI can import without transcription; it is a separate workflow.
 
 The XPC adapter bounds short requests at 30 seconds and processing at two hours
 plus shutdown margin. A client timeout, malformed response, unavailable binary,
 helper interruption or unsupported contract leaves recorder originals intact.
-The installed older Voxray has no job contract; update it through its separate
-release/install procedure before expecting successful automatic transcription.
+Automatic filing requires the Voxray native job contract with video retention.
+Voxray 0.7.2 extracts audio before storing a video. Importing a video with
+no audio track fails at that step, even with Transcript off. The recorder
+keeps the original and recovery media.
 
 ## Verification
 
@@ -128,29 +127,22 @@ every device, screen/video mode, filesystem or power-loss condition. Self-review
 checked capture ownership, atomic publication, source retention and retry.
 No release or normal local installation was performed in this stage.
 
-## Google Drive and transcript-only (Voxray 0.6+)
+## Local filing and original deletion
 
-Discovery advertises drive_supported, google_drive and the read-only drive_path.
-Voxray's global sync_gogle_drive flag supplies the Drive default; the existing
-profile calls_dir supplies its literal mirrored hierarchy. No folder ID is
-configured or edited in the recorder. The selected profile supplies keep_video. Legacy discovery without
-keep_video defaults to false. Selecting a profile restores those defaults; manual
-changes are frozen for the current capture. Transcript defaults on. With Transcript
-off, Google Drive still archives the recording after import. Feedback remains in
-the CLI. The per-call Google Drive checkbox is frozen at Stop, persisted in the
-capture session and passed as google_drive. New captures never submit a
-drive_folder override, including resubmission of an old session that was never
-accepted by Voxray. Persisted legacy fields remain readable for already
-accepted jobs. Transcript only maps to transcript_only; it is never a
-persistent default. Unsupported CLI versions receive no extension fields.
+For each new submission, the recorder looks up the current destination's
+capabilities. Voxray 0.6 and later can inherit a global Google Drive setting,
+so the recorder sends `google_drive: false` when `drive_supported` is advertised.
+Older CLIs reject unknown request fields and receive the local-only request.
+New requests always retain profile media and omit `transcript_only`.
+Legacy recorder settings do not opt a capture into original deletion.
+Unfinished Voxray jobs with immutable upload or media-discard settings are
+left for manual import in Voxray. The recorder keeps their original files.
 
-Voxray uploads the completed call and verifies its files. Transcript only means
-text-only retention locally and in Drive, including previously uploaded audio.
-Voxray synchronizes a versioned per-call retention intent before cloud cleanup;
-subsequent sync operations cannot restore media while this intent is present. Only after ready with
-media_removed=true does the recorder clean up its own opted-in finalized media,
-original container and recovery audio, leaving session metadata and other calls.
-A failed upload preserves media and remains retryable through Retry Voxray or
-reopening Integrations. An empty transcript or unsafe ownership path prevents
-cleanup. Authentication belongs to Voxray; this app adds no Google credentials.
-See Voxray's docs/features/google-drive.md for personal OAuth setup and limits.
+**Delete original recording** requires a completed import for the same capture
+ID, source file and profile. The XPC service checks the call-folder ownership
+marker, nonempty canonical audio and any requested transcript. It compares the
+retained recording with the recorder's finished file byte for byte, using the
+retained video for screen captures. Verification also runs when a completed
+job is revisited after restart. The recorder then removes only its own media
+and preserves session metadata. A failure before cleanup leaves the original
+available. Retry Voxray repeats the check.

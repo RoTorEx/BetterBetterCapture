@@ -135,23 +135,17 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## Voxray calls and recovery
 
-Choose a call name and destination in the menu before recording, or keep it
-unassigned. Recording works when Voxray is unavailable. Final audio processing
-runs before the native handoff; transcript failure keeps the saved recording and
-offers retry. Finished audio and video files appear in the selected output folder.
-Originals, PCM fragments and session metadata remain in its `_CaptureData` folder
-until explicit deletion.
-Interrupted captures retain their originals and recovery fragments for manual recovery.
-See [integration and recovery](docs/VOXRAY_INTEGRATION.md) for ownership,
-contracts, required Voxray capabilities and verification limits.
+Open **Integrations** and choose a Voxray destination before stopping the
+recording. Voxray creates a call folder under that profile's `calls_dir`.
+Audio recordings go there directly. Screen recordings keep both the video
+and its audio. **Transcript** adds `transcript.txt` to the same folder and is
+on by default.
 
-### Personal Google Drive calls
+Turn on **Delete original recording** to remove the recorder's finished file,
+raw capture and recovery audio after the profile copy and any requested
+transcript have been verified. This choice starts off for every recording.
+If filing or transcription fails, the original stays available for retry.
 
-With Voxray 0.6 or later, Integrations offers Google Drive and Transcript only.
-Voxray's global `sync_gogle_drive` flag supplies the Drive default. The existing
-`calls_dir` determines the mirrored Drive hierarchy; Integrations shows that
-derived path without an editable folder ID. Choices freeze at Stop. Transcript only is
-always opt-in and deletes media only after a verified transcript and requested
-upload succeed. Default recordings retain media. Configure personal Google user
-OAuth credentials in Voxray later; no credentials are bundled in the recorder.
-See [capture integration](docs/VOXRAY_INTEGRATION.md).
+With **Unassigned**, the finished file stays in the recorder's output folder
+and recovery files stay in `_CaptureData`. Recording works when Voxray is
+unavailable. See [integration and recovery](docs/VOXRAY_INTEGRATION.md).
