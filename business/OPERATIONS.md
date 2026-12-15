@@ -44,13 +44,9 @@
   reset or grant. A successful `codesign --verify` alone does not prove TCC
   authorization. Read the app's permission checks and corresponding macOS TCC
   decisions after replacement.
-- `make vibe-pull` refreshes committed kernel instructions without rewriting
-  project-owned rules or commands.
-- `make vibe-propose` is the only child-to-parent rule-feedback path.
 
 ## Release and publishing
 
-- Follow `.vibe/kernel/RELEASE.md` for release preparation and tag push.
 - Release versions follow the upstream calendar-year release line, not the
   current day: `YEAR.LINE.PATCH`. `LINE` advances with the upstream release
   train and `PATCH` advances for fixes on that line. For example, the August

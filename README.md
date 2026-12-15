@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-    The macOS screen recorder for the rest of us - always free and open source with a native look and feel 📺 
+    The macOS screen recorder for the rest of us - always free and open source with a native look and feel 📺
 </p>
 
 <p align="center">
@@ -99,10 +99,6 @@ Project truth is routed through:
 - `business/OPERATIONS.md` — fork ownership, GitHub, and release behavior;
 - `AGENTS.md` — short context router for coding agents;
 - `CHANGELOG.md` — notable unreleased and released behavior.
-
-Refresh committed shared operating rules with `make vibe-pull`. If the kernel
-checkout moved, run `make vibe-kernel-set` first. Submit reusable agent-workflow
-feedback with `make vibe-propose`; keep product rules local.
 
 ## Release flow
 
